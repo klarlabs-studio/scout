@@ -783,7 +783,7 @@ nextjs</code></pre>
         <p style="color:var(--text-dim);font-size:14px;line-height:1.5;">Set <code>SCOUT_REMOTE_CDP</code> to the browser-level CDP URL. Store credential-bearing URLs as secrets. The <a href="https://cloudbrowser.tv/docs/connections" style="color:var(--green);">Cloudbrowser CDP connection guide</a> shows how one hosted service issues that URL.</p>
         <pre style="margin:12px 0;"><code><span class="fl">$</span> scout doctor --json
 <span class="fl">$</span> scout doctor --live --json</code></pre>
-        <p style="color:var(--text-dim);font-size:14px;line-height:1.5;">The first command checks configuration. The live check also attaches and attempts a page read. <code>browser_session</code> reports the attachment result. Check <code>browser_first_read</code> before starting a job. Add <code>--probe-url</code> to check a page you control in a temporary tab.</p>
+        <p style="color:var(--text-dim);font-size:14px;line-height:1.5;">The first command checks configuration. The live check also attaches and attempts a page read. <code>browser_session</code> reports the attachment result. Check <code>browser_first_read</code> before starting a job. The first read has a 2-second limit even with a longer <code>--live-timeout</code>. After that read succeeds, <code>--probe-url</code> checks a page you control in a temporary tab.</p>
       </div>
     </div>
 
