@@ -749,7 +749,7 @@ _, <span class="pkg">diff</span>, _ := <span class="pkg">session</span>.<span cl
     <div class="tab-panel" role="tabpanel" id="panel-cli" aria-labelledby="tab-cli">
       <div style="padding:16px 20px;background:var(--bg-card);border:1px solid var(--border);border-bottom:none;border-radius:var(--radius) var(--radius) 0 0;">
         <p style="color:var(--green);font-weight:600;font-size:14px;margin-bottom:6px;">For quick tasks, shell scripts, and CI pipelines</p>
-        <p style="color:var(--text-dim);font-size:14px;line-height:1.5;">Use the CLI for one-shot operations without writing Go code. Each command launches a browser, navigates, performs one action, outputs the result, and exits. Pipe JSON output to <code style="color:var(--text-code);font-size:13px;">jq</code>, save screenshots in CI, extract data in shell scripts, or quickly inspect a page before writing automation code.</p>
+        <p style="color:var(--text-dim);font-size:14px;line-height:1.5;">Use the CLI for one-shot operations without writing Go code. Browser actions launch Chrome locally by default, perform one action, output the result, and exit. Pipe JSON output to <code style="color:var(--text-code);font-size:13px;">jq</code>, save screenshots in CI, extract data in shell scripts, or quickly inspect a page before writing automation code.</p>
       </div>
       <pre style="border-radius:0 0 var(--radius) var(--radius);"><code><span class="cm"># Navigate and observe</span>
 <span class="fl">$</span> scout observe https://example.com
@@ -778,6 +778,13 @@ Example Domain
 <span class="fl">$</span> scout frameworks https://react.dev
 react
 nextjs</code></pre>
+      <div style="margin-top:16px;padding:16px 20px;background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);">
+        <h3 style="color:var(--green);font-size:14px;margin-bottom:6px;">Check an existing Chrome session</h3>
+        <p style="color:var(--text-dim);font-size:14px;line-height:1.5;">Set <code>SCOUT_REMOTE_CDP</code> to the browser-level CDP URL. Store credential-bearing URLs as secrets. Find that URL in your hosted browser service’s connection instructions or use Scout’s <a href="https://github.com/klarlabs-studio/scout/tree/main/examples/remote_cdp" style="color:var(--green);">remote CDP example</a> for an existing local Chrome instance.</p>
+        <pre style="margin:12px 0;"><code><span class="fl">$</span> scout doctor --json
+<span class="fl">$</span> scout doctor --live --json</code></pre>
+        <p style="color:var(--text-dim);font-size:14px;line-height:1.5;">The first command checks configuration. The live check also attaches and attempts a page read. <code>browser_session</code> reports the attachment result. Check <code>browser_first_read</code> before starting a job. The first read has a 2-second limit even with a longer <code>--live-timeout</code>. After that read succeeds, <code>--probe-url</code> checks a page you control in a temporary tab.</p>
+      </div>
     </div>
 
     <div class="tab-panel" role="tabpanel" id="panel-mcp" aria-labelledby="tab-mcp">
