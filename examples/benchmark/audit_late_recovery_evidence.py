@@ -10,6 +10,9 @@ RESULTS = ROOT / "examples/benchmark/results"
 SCOUT = RESULTS / "scout-mcp-late-action-cancellation-10x-20261106.json"
 AGENT_DIR = RESULTS / "20261106T054817Z-agent-browser-0.41.2-late-recovery-44622"
 PLAYWRIGHT_DIR = RESULTS / "20261106T054942Z-playwright-mcp-0.0.84-late-recovery-46139"
+# The marker the benchmark plants to prove that results leak no page content.
+# It signs nothing and opens nothing.
+# nox:ignore APPCFG-006 -- planted privacy marker, not a key
 SECRET = "SCOUT-PRIVACY-SENTINEL-DO-NOT-LEAK"
 
 

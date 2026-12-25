@@ -1,4 +1,4 @@
-FROM --platform=$BUILDPLATFORM golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea AS scout-build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS scout-build
 
 WORKDIR /src
 COPY --chown=0:0 go.mod go.sum ./
@@ -19,11 +19,26 @@ RUN CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH" go build \
     -ldflags "-s -w -X main.version=$SCOUT_VERSION -X main.commit=$SCOUT_COMMIT" \
     -o /scout ./cmd/scout
 
-FROM chromedp/headless-shell:stable@sha256:830fa77e0602cb42e5cb2cbd9237ba27b649ad69d5fb82b54713aac8b7ab4f29
+# Only the browser's own folder is taken from its image. That image is Debian
+# plus the libraries below, rebuilt on its own schedule, so its system packages
+# can lag behind Debian's security updates.
+FROM chromedp/headless-shell:stable@sha256:4e0b5aa7371da0f37d5aec4287254ee074753ad220a25206332a11459ae2e0b0 AS browser
+
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 
 RUN apt-get update \
-    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        libexpat1=2.9.0-1~deb13u1 \
+        libfontconfig1=2.15.0-2.3 \
+        libgbm1=25.0.7-2+deb13u1 \
+        libnspr4=2:4.36-1 \
+        libnss3=2:3.110-1+deb13u5 \
+        libuuid1=2.41.5-0+deb13u1 \
     && rm -rf /var/lib/apt/lists/*
+
+COPY --from=browser /headless-shell /headless-shell
+ENV LANG=en-US.UTF-8
+ENV PATH=/headless-shell:$PATH
 
 LABEL org.opencontainers.image.source="https://github.com/klarlabs-studio/scout"
 LABEL org.opencontainers.image.description="AI-powered browser automation MCP server"

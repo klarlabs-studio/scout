@@ -2,6 +2,8 @@ module scout-stagehand-go-first-success
 
 go 1.26.0
 
+toolchain go1.26.12
+
 require github.com/browserbase/stagehand/packages/sdk-go/v4 v4.3.0
 
 require (
