@@ -186,7 +186,9 @@ type TargetInfo struct {
 
 // CloseTarget closes a browser tab/page.
 func (c *Conn) CloseTarget(targetID string) error {
-	return c.CloseTargetCtx(context.Background(), targetID)
+	ctx, cancel := context.WithTimeout(context.Background(), DefaultCallTimeout)
+	defer cancel()
+	return c.CloseTargetCtx(ctx, targetID)
 }
 
 // CloseTargetCtx closes a browser target using the caller's deadline.

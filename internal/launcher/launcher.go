@@ -32,6 +32,9 @@ type Browser struct {
 	waitErr  error
 }
 
+// ForProcess returns a Browser for a process this program has started.
+func ForProcess(cmd *exec.Cmd) *Browser { return &Browser{cmd: cmd} }
+
 // WSEndpoint returns the DevTools WebSocket debugger URL.
 func (b *Browser) WSEndpoint() string {
 	return b.wsURL
@@ -52,23 +55,27 @@ func (b *Browser) ProcessID() int {
 	return b.cmd.Process.Pid
 }
 
+// killWait is how long a killed process gets to end. A process that outlives
+// it is reported and not waited for.
+var killWait = 5 * time.Second
+
 // Close kills the browser process and cleans up the temp profile.
 func (b *Browser) Close() error {
-	if b.cmd != nil && b.cmd.Process != nil {
-		_ = b.cmd.Process.Kill()
-	}
-	return b.CloseContext(context.Background())
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	return b.CloseContext(ctx)
 }
 
 // CloseContext waits for the browser process to exit until ctx expires, then
 // kills it as a fallback. Engine.CloseContext sends Browser.close over CDP
 // before calling this method so Chromium can stop its helper processes cleanly.
+// The temp profile stays when the process cannot be ended.
 func (b *Browser) CloseContext(ctx context.Context) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	var exitErr error
 	if b.cmd != nil && b.cmd.Process != nil {
-		forcedKill := false
 		b.waitOnce.Do(func() {
 			b.waitDone = make(chan struct{})
 			go func() {
@@ -78,23 +85,34 @@ func (b *Browser) CloseContext(ctx context.Context) error {
 		})
 		select {
 		case <-b.waitDone:
+			exitErr = b.waitErr
 		case <-ctx.Done():
-			if err := b.cmd.Process.Kill(); err == nil || errors.Is(err, os.ErrProcessDone) {
-				forcedKill = true
+			if err := b.killAndWait(); err != nil {
+				return err
 			}
-			<-b.waitDone
-		}
-		// A successful forced kill is the documented cleanup fallback. The
-		// child process reports that signal as an ExitError, but cleanup itself
-		// succeeded and the temporary profile is removed below.
-		if forcedKill {
-			b.waitErr = nil
 		}
 	}
 	if b.dataDir != "" {
 		_ = os.RemoveAll(b.dataDir)
 	}
-	return b.waitErr
+	return exitErr
+}
+
+// killAndWait ends the process this Browser started. The kill is the documented
+// fallback, so the exit status it causes is not an error.
+func (b *Browser) killAndWait() error {
+	killErr := b.cmd.Process.Kill()
+	if errors.Is(killErr, os.ErrProcessDone) {
+		killErr = nil
+	}
+	timer := time.NewTimer(killWait)
+	defer timer.Stop()
+	select {
+	case <-b.waitDone:
+		return nil
+	case <-timer.C:
+		return errors.Join(fmt.Errorf("launcher: browser process %d is still running after it was killed", b.cmd.Process.Pid), killErr)
+	}
 }
 
 // Options for launching the browser.

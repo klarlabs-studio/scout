@@ -423,15 +423,21 @@ func (e *Engine) Close() error {
 	return e.CloseContext(context.Background())
 }
 
+// closeGrace is how long a browser gets to answer and to exit when Scout closes
+// it, a page or a connection, however long the caller would wait.
+var closeGrace = 10 * time.Second
+
 // CloseContext shuts down the CDP connection and releases browser resources.
 // For a locally launched browser it requests Browser.close, closes the CDP
-// socket, then waits for the Chrome process until ctx expires before force
-// killing the process. For remote CDP it disposes any Scout-owned isolated
+// socket, then waits for the Chrome process until ctx expires, at most
+// closeGrace, before force killing the process. For remote CDP it disposes any Scout-owned isolated
 // context and disconnects Scout without stopping the external browser.
 func (e *Engine) CloseContext(ctx context.Context) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	ctx, stop := context.WithTimeout(ctx, closeGrace)
+	defer stop()
 	var closeErr error
 	conn := e.conn
 	browser := e.browser

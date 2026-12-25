@@ -37,6 +37,29 @@ func TestBrowserCloseContextTreatsSuccessfulFallbackKillAsCleanup(t *testing.T) 
 	}
 }
 
+// A process that cannot be ended is named and not waited for, and it keeps its
+// profile: Chrome may still write there.
+func TestBrowserCloseReportsAProcessThatOutlivesTheKill(t *testing.T) {
+	old := killWait
+	killWait = 50 * time.Millisecond
+	t.Cleanup(func() { killWait = old })
+	cmd := exec.Command(os.Args[0], "-test.run=^TestLauncherCloseHelperProcess$")
+	cmd.Env = append(os.Environ(), "SCOUT_LAUNCHER_CLOSE_HELPER=1")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Wait() })
+	b := &Browser{cmd: cmd, dataDir: t.TempDir(), waitDone: make(chan struct{})}
+	b.waitOnce.Do(func() {}) // its end is never seen
+	err := b.Close()
+	if err == nil || !strings.Contains(err.Error(), strconv.Itoa(cmd.Process.Pid)) {
+		t.Errorf("error = %v, want one that names process %d", err, cmd.Process.Pid)
+	}
+	if _, err := os.Stat(b.dataDir); err != nil {
+		t.Errorf("the profile of a running browser was removed: %v", err)
+	}
+}
+
 func TestLauncherCloseHelperProcess(t *testing.T) {
 	if os.Getenv("SCOUT_LAUNCHER_CLOSE_HELPER") != "1" {
 		return

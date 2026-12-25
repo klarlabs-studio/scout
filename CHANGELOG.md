@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A command that is open when its tab closes ends at once with an unknown
   outcome. Chrome never answers it, so it waited for the caller's whole
   deadline (#116).
+- Closing a browser, a page or a session ends within a fixed time when Chrome
+  does not answer: Chrome gets 10 seconds, then Scout ends the process it
+  started itself and reports one that survives. A browser that Scout only
+  connected to is never ended. Close could wait for ever (#113, #116).
 - A page that fails while Scout waits for a selector is reported with the
   browser's error and no longer as a timeout.
 

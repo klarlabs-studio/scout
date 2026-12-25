@@ -1740,6 +1740,8 @@ func (p *Page) Close() error {
 
 // CloseContext closes the page target using the caller's deadline.
 func (p *Page) CloseContext(ctx context.Context) error {
+	ctx, stop := context.WithTimeout(ctx, closeGrace)
+	defer stop()
 	p.cancel()
 	p.conn.RemoveSessionHandlers(p.sessionID)
 	if err := p.detachOrphanFramePages(ctx); err != nil {
@@ -1755,6 +1757,8 @@ func (p *Page) CloseContext(ctx context.Context) error {
 // open. Use this when Scout attached to a caller-owned page and setup cannot
 // continue; CloseContext would close the caller's tab.
 func (p *Page) DetachContext(ctx context.Context) error {
+	ctx, stop := context.WithTimeout(ctx, closeGrace)
+	defer stop()
 	p.cancel()
 	p.conn.RemoveSessionHandlers(p.sessionID)
 	if err := p.detachOrphanFramePages(ctx); err != nil {
