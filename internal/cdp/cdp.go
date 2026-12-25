@@ -56,6 +56,7 @@ type Conn struct {
 	ws        *websocket.Conn
 	nextID    atomic.Int64
 	pending   map[int64]chan *Message
+	sessions  map[int64]string // the session of each pending call that has one
 	pendingMu sync.Mutex
 	wsMu      sync.Mutex // separate lock for WebSocket writes
 	events    map[eventKey][]*handlerEntry
@@ -195,6 +196,12 @@ func (c *Conn) callSession(ctx context.Context, sessionID, method string, params
 	ch := make(chan *Message, 1)
 	c.pendingMu.Lock()
 	c.pending[id] = ch
+	if sessionID != "" {
+		if c.sessions == nil {
+			c.sessions = make(map[int64]string)
+		}
+		c.sessions[id] = sessionID
+	}
 	c.pendingMu.Unlock()
 
 	data, err := json.Marshal(msg)
@@ -207,7 +214,7 @@ func (c *Conn) callSession(ctx context.Context, sessionID, method string, params
 	c.wsMu.Unlock()
 	if err != nil {
 		c.pendingMu.Lock()
-		delete(c.pending, id)
+		c.forget(id)
 		c.pendingMu.Unlock()
 		return nil, &DispatchOutcomeUnknownError{Method: method, Err: fmt.Errorf("cdp: write error: %w", err)}
 	}
@@ -218,12 +225,12 @@ func (c *Conn) callSession(ctx context.Context, sessionID, method string, params
 			return nil, &DispatchOutcomeUnknownError{Method: method, Err: fmt.Errorf("cdp: connection closed while waiting for response")}
 		}
 		if resp.Error != nil {
-			return nil, resp.Error
+			return nil, responseError(method, resp.Error)
 		}
 		return resp.Result, nil
 	case <-c.closed:
 		c.pendingMu.Lock()
-		delete(c.pending, id)
+		c.forget(id)
 		c.pendingMu.Unlock()
 		return nil, &DispatchOutcomeUnknownError{Method: method, Err: fmt.Errorf("cdp: connection closed")}
 	case <-ctx.Done():
@@ -240,7 +247,7 @@ func (c *Conn) callSession(ctx context.Context, sessionID, method string, params
 					time.AfterFunc(cleanupWindow, func() {
 						c.pendingMu.Lock()
 						if c.pending[id] == late {
-							delete(c.pending, id)
+							c.forget(id)
 						}
 						c.pendingMu.Unlock()
 					})
@@ -249,7 +256,7 @@ func (c *Conn) callSession(ctx context.Context, sessionID, method string, params
 					select {
 					case resp := <-ch:
 						if resp.Error != nil {
-							return nil, resp.Error
+							return nil, responseError(method, resp.Error)
 						}
 						return nil, &DispatchOutcomeUnknownError{Method: method, Err: fmt.Errorf("cdp: response for %s arrived as caller deadline expired", method)}
 					default:
@@ -265,7 +272,7 @@ func (c *Conn) callSession(ctx context.Context, sessionID, method string, params
 					return nil, &DispatchOutcomeUnknownError{Method: method, Err: fmt.Errorf("cdp: connection closed while waiting for response")}
 				}
 				if resp.Error != nil {
-					return nil, resp.Error
+					return nil, responseError(method, resp.Error)
 				}
 				return resp.Result, nil
 			case <-c.closed:
@@ -273,7 +280,7 @@ func (c *Conn) callSession(ctx context.Context, sessionID, method string, params
 			}
 		}
 		c.pendingMu.Lock()
-		delete(c.pending, id)
+		c.forget(id)
 		c.pendingMu.Unlock()
 		return nil, &DispatchOutcomeUnknownError{Method: method, Err: fmt.Errorf("cdp: waiting for %s (id=%d): %w", method, id, ctx.Err())}
 	}
@@ -376,6 +383,7 @@ func (c *Conn) readLoop() {
 				close(ch)
 			}
 			c.pending = make(map[int64]chan *Message)
+			c.sessions = nil
 			c.pendingMu.Unlock()
 
 			if c.isClosed.CompareAndSwap(false, true) {
@@ -394,15 +402,58 @@ func (c *Conn) readLoop() {
 			c.pendingMu.Lock()
 			ch, ok := c.pending[msg.ID]
 			if ok {
-				delete(c.pending, msg.ID)
+				c.forget(msg.ID)
 			}
 			c.pendingMu.Unlock()
 			if ok {
 				ch <- &msg
 			}
 		} else if msg.Method != "" {
+			if msg.Method == "Target.detachedFromTarget" {
+				c.failDetached(msg.Params)
+			}
 			c.enqueueEvent(msg.SessionID, msg.Method, msg.Params)
 		}
+	}
+}
+
+// errSessionDetached answers the calls that were open when their session went.
+var errSessionDetached = &RPCError{Code: -32001, Message: "target closed while waiting for response"}
+
+// responseError tells a command that Chrome refused from one it never answered
+// because the target closed: that one may have been carried out.
+func responseError(method string, err *RPCError) error {
+	if err == errSessionDetached {
+		return &DispatchOutcomeUnknownError{Method: method, Err: err}
+	}
+	return err
+}
+
+// forget drops a pending call. The caller holds pendingMu.
+func (c *Conn) forget(id int64) {
+	delete(c.pending, id)
+	delete(c.sessions, id)
+}
+
+// failDetached answers the open calls of a detached session. Chrome never
+// does, and their callers would wait for their whole deadline.
+func (c *Conn) failDetached(params json.RawMessage) {
+	var event struct {
+		SessionID string `json:"sessionId"`
+	}
+	if json.Unmarshal(params, &event) != nil || event.SessionID == "" {
+		return
+	}
+	c.pendingMu.Lock()
+	defer c.pendingMu.Unlock()
+	for id, sessionID := range c.sessions {
+		if sessionID != event.SessionID {
+			continue
+		}
+		if ch, ok := c.pending[id]; ok {
+			ch <- &Message{ID: id, Error: errSessionDetached}
+		}
+		c.forget(id)
 	}
 }
 

@@ -924,6 +924,15 @@ func isTargetGoneError(err error) bool {
 	)
 }
 
+// targetGoneOf returns the structured target_gone error in err, or nil.
+func targetGoneOf(err error) *OperationError {
+	var opErr *OperationError
+	if errors.As(err, &opErr) && opErr.Cause == "target_gone" {
+		return opErr
+	}
+	return nil
+}
+
 func targetGoneOperationError(phase string, page *browse.Page, err error) *OperationError {
 	op := &OperationError{
 		Phase:         phase,
@@ -971,7 +980,8 @@ func (s *Session) resetLockedContext(ctx context.Context) error {
 	if s.browserOwnership == "injected_browser" {
 		return &OperationError{Phase: "reset", Cause: "injected_browser_reset_unsupported", OriginalError: "cannot reset a session backed by an injected browser", RecoveryHint: "Create a new session with a replacement browser handle. Scout left the caller-supplied browser open."}
 	}
-	s.releaseHeldKeysLocked()
+	// A page that no longer answers is a reason to reset, not to refuse it.
+	_ = s.releaseHeldKeysLocked(ctx)
 	s.detachNetworkObserversLocked()
 	if s.browser != nil {
 		if err := s.browser.Close(); err != nil {
@@ -1277,7 +1287,7 @@ func (s *Session) CloseContext(ctx context.Context) (retErr error) {
 	if err := s.mu.LockContext(ctx); err != nil {
 		return err
 	}
-	s.releaseHeldKeysLocked()
+	keyErr := s.releaseHeldKeysLocked(ctx)
 	s.closed = true
 	rec := s.screenRec
 	s.screenRec = nil
@@ -1326,7 +1336,7 @@ func (s *Session) CloseContext(ctx context.Context) (retErr error) {
 
 	// Stop a running recording first: its capture is cancelled, so this does
 	// not take the time Chrome needs to exit.
-	cleanupErr := rec.cleanupContext(ctx)
+	cleanupErr := errors.Join(keyErr, rec.cleanupContext(ctx))
 
 	// Closing the browser closes its targets and the connection they are
 	// reached over, so pages are closed on their own only without a browser.
@@ -1895,19 +1905,15 @@ func (s *Session) ClickWithPostconditionContext(ctx context.Context, selector st
 	dispatched := false
 	dispatchAttempted := false
 	if err := s.waitForSelectorContext(ctx, selector); err != nil {
-		if s.activeTargetGoneAfterFailure(ctx) {
-			err = targetGoneOperationError("click", s.page, err)
+		if gone := targetGoneOf(err); gone != nil {
+			gone.Phase = "click"
+			err = gone
 			s.traceAfterActionContext(ctx, start, before, "click", selector, "", "", err)
 			return nil, err
 		}
 		if ctx.Err() != nil {
 			s.traceAfterActionContext(ctx, start, before, "click", selector, "", "", ctx.Err())
 			return nil, ctx.Err()
-		}
-		if isTargetGoneError(err) {
-			err = targetGoneOperationError("click", s.page, err)
-			s.traceAfterActionContext(ctx, start, before, "click", selector, "", "", err)
-			return nil, err
 		}
 		var invalid *waitutil.InvalidSelectorError
 		if !errors.As(err, &invalid) && !strings.Contains(selector, ":text(") && !strings.Contains(selector, ":has-text(") {

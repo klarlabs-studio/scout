@@ -185,6 +185,11 @@ func (s *Session) enrichSelectorError(selector string, cause error) error {
 		return cause
 	}
 
+	// There is no page left to describe, or to find a better selector on.
+	if gone := targetGoneOf(cause); gone != nil {
+		return gone
+	}
+
 	enriched := &SelectorNotFoundError{
 		Selector: selector,
 		Matched:  0,

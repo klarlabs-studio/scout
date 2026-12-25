@@ -81,6 +81,9 @@ func ForSelector(ctx context.Context, eval Evaluator, selector string) error {
 		})()`, selector)
 		validation, err := eval.Evaluate(validationJS)
 		if err != nil {
+			if targetGone(err) {
+				return &TargetGoneError{Err: err}
+			}
 			return err
 		}
 		if reason, ok := validation.(string); ok && reason != "" {

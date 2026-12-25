@@ -1589,7 +1589,9 @@ func (p *Page) WaitForSelectorContext(ctx context.Context, selector string) erro
 		if ctx.Err() != nil {
 			return fmt.Errorf("browse: wait for selector %q: %w", selector, ctx.Err())
 		}
-		return &TimeoutError{Operation: "wait for selector", Selector: selector}
+		// The caller still has time, so this is the browser's answer and not a
+		// timeout. Callers tell a closing page from a missing element by it.
+		return fmt.Errorf("browse: wait for selector %q: %w", selector, err)
 	}
 	return nil
 }

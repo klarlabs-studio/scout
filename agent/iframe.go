@@ -723,10 +723,36 @@ func (s *Session) waitForSelectorContext(ctx context.Context, selector string) e
 	if strings.Contains(selector, ":text(") || strings.Contains(selector, ":has-text(") {
 		return ctx.Err()
 	}
+	var err error
 	if s.frameContextID == 0 {
-		return s.page.WaitForSelectorContext(ctx, selector)
+		err = s.page.WaitForSelectorContext(ctx, selector)
+	} else {
+		err = waitutil.ForSelector(ctx, frameEvaluator{s: s, ctx: ctx, contextID: s.frameContextID}, selector)
 	}
-	return waitutil.ForSelector(ctx, frameEvaluator{s: s, ctx: ctx, contextID: s.frameContextID}, selector)
+	var invalid *waitutil.InvalidSelectorError
+	if err == nil || errors.As(err, &invalid) {
+		return err
+	}
+	if isTargetGoneError(err) || s.targetClosesAfterFailure(ctx) {
+		return targetGoneOperationError("wait_for_selector", s.page, err)
+	}
+	return err
+}
+
+// targetClosesAfterFailure reports whether the page's target is gone or goes
+// within a moment. The browser goes on listing a target that another client
+// closes for a moment after its page has stopped answering. A wait that used
+// up its time saw a page that answered, so it looks only once.
+func (s *Session) targetClosesAfterFailure(ctx context.Context) bool {
+	for deadline := time.Now().Add(500 * time.Millisecond); ; {
+		if s.activeTargetGoneAfterFailure(ctx) {
+			return true
+		}
+		if ctx.Err() != nil || time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
 }
 
 func (s *Session) waitForSelector(selector string) error {

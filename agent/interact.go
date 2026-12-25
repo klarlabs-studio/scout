@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -178,32 +179,57 @@ func keyModifierBit(key string) int {
 	}
 }
 
-// releaseHeldKeysLocked clears keys left down by explicit key_down calls.
-// The caller holds s.mu; cleanup gets its own short deadline so a cancelled
-// request cannot leave the remote browser with stuck keys or modifiers.
-func (s *Session) releaseHeldKeysLocked() {
+// Bounds of the time closing a session gives its held keys. Chrome confirms a
+// key-up when the page's handler has finished, so this is the page's time.
+const (
+	minKeyReleaseBudget = time.Second
+	maxKeyReleaseBudget = 5 * time.Second
+)
+
+// keyReleaseBudget leaves at least half of the caller's remaining time for the
+// rest of the cleanup. A cancelled caller still gets the minimum, so that its
+// keys do not stay down in a browser that lives on.
+func keyReleaseBudget(ctx context.Context) time.Duration {
+	if ctx.Err() != nil {
+		return minKeyReleaseBudget
+	}
+	budget := maxKeyReleaseBudget
+	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline)/2 < budget {
+		budget = time.Until(deadline) / 2
+	}
+	if budget < minKeyReleaseBudget {
+		return minKeyReleaseBudget
+	}
+	return budget
+}
+
+// releaseHeldKeysLocked clears keys left down by explicit key_down calls, and
+// returns an error that names each key whose release was not confirmed. A page
+// that is gone has no key to release. The caller holds s.mu.
+func (s *Session) releaseHeldKeysLocked(ctx context.Context) error {
 	if s == nil || len(s.heldKeys) == 0 {
-		return
+		return nil
 	}
+	held, mask := s.heldKeys, s.heldKeyModifiers
+	s.heldKeys, s.heldKeyModifiers = nil, 0
 	if s.page == nil {
-		s.heldKeyModifiers = 0
-		s.heldKeys = nil
-		return
+		return nil
 	}
-	mask := s.heldKeyModifiers
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), keyReleaseBudget(ctx))
 	defer cancel()
-	for i := len(s.heldKeys) - 1; i >= 0; i-- {
-		key := s.heldKeys[i]
-		mask &^= keyModifierBit(key)
-		_ = browse.NewSelection(s.page, 0, "").KeyControlWithModifiersContext(ctx, key, false, mask)
+	var releaseErr error
+	for i := len(held) - 1; i >= 0; i-- {
+		mask &^= keyModifierBit(held[i])
+		if err := browse.NewSelection(s.page, 0, "").KeyControlWithModifiersContext(ctx, held[i], false, mask); err != nil {
+			releaseErr = errors.Join(releaseErr, fmt.Errorf("release of held key %q was not confirmed: %w", held[i], err))
+		}
 	}
-	// Flush the renderer's input queue before Close tears down the page. The
-	// CDP dispatch acknowledgment only confirms that Chromium accepted the
-	// command; page keyup handlers may still be queued on the renderer thread.
+	// Let the page's other keyup handlers run before it is torn down (#101).
 	_, _ = s.page.EvaluateContext(ctx, `void 0`)
-	s.heldKeyModifiers = 0
-	s.heldKeys = nil
+	if releaseErr != nil && (isTargetGoneError(releaseErr) || connectionDeadReason(releaseErr) != "" || s.activeTargetGoneAfterFailure(ctx)) {
+		return nil
+	}
+	return releaseErr
 }
 
 // Hover moves the mouse over an element, triggering CSS :hover states and tooltips.

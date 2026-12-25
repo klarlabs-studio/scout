@@ -15,6 +15,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   error also replaced the browser's own, which is reported again (#109).
 - Closing a session stops a running screen recording. Its capture loop kept
   running until Scout exited.
+- Closing a session waits up to 5 seconds, not 1, for the page to handle the
+  release of a held key, and returns an error that names a key whose release
+  was not confirmed. The release could be lost without a word on a slow
+  machine (#116).
+- `click`, `type`, `extract` and `wait_for` on a tab that another client is
+  closing answer `target_gone` with its recovery hint. They could report a
+  missing selector (#116).
+- A command that is open when its tab closes ends at once with an unknown
+  outcome. Chrome never answers it, so it waited for the caller's whole
+  deadline (#116).
+- A page that fails while Scout waits for a selector is reported with the
+  browser's error and no longer as a timeout.
 
 ### Security
 
