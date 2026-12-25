@@ -1324,43 +1324,25 @@ func (s *Session) CloseContext(ctx context.Context) (retErr error) {
 	s.frameDetached = nil
 	s.mu.Unlock()
 
-	var cleanupErr error
-	if rec != nil && browser == nil {
-		cleanupErr = rec.cleanupContext(ctx)
-	}
-	if browser == nil {
-		for _, framePage := range framePages {
-			if err := framePage.DetachContext(ctx); err != nil {
-				cleanupErr = errors.Join(cleanupErr, err)
-			}
-		}
-	}
-	var pageErr error
+	// Stop a running recording first: its capture is cancelled, so this does
+	// not take the time Chrome needs to exit.
+	cleanupErr := rec.cleanupContext(ctx)
+
+	// Closing the browser closes its targets and the connection they are
+	// reached over, so pages are closed on their own only without a browser.
 	if browser != nil {
 		if closer, ok := browser.(interface{ CloseContext(context.Context) error }); ok {
-			pageErr = closer.CloseContext(ctx)
-		} else {
-			pageErr = browser.Close()
+			return errors.Join(cleanupErr, closer.CloseContext(ctx))
 		}
-		browser = nil
+		return errors.Join(cleanupErr, browser.Close())
 	}
-	// A locally owned browser closes all its targets through Browser.close.
-	// Closing the page separately can consume the shared cleanup deadline and
-	// prevent Engine.CloseContext from asking Chrome to exit gracefully.
-	if page != nil && s.remoteBrowserURL == "" && browser == nil {
-		pageErr = page.CloseContext(ctx)
+	for _, framePage := range framePages {
+		cleanupErr = errors.Join(cleanupErr, framePage.DetachContext(ctx))
 	}
-	if browser == nil {
-		return errors.Join(cleanupErr, pageErr)
+	if page != nil && s.remoteBrowserURL == "" {
+		cleanupErr = errors.Join(cleanupErr, page.CloseContext(ctx))
 	}
-	closer, ok := browser.(interface{ CloseContext(context.Context) error })
-	var browserErr error
-	if ok {
-		browserErr = closer.CloseContext(ctx)
-	} else {
-		browserErr = browser.Close()
-	}
-	return errors.Join(cleanupErr, pageErr, browserErr)
+	return cleanupErr
 }
 
 // ensurePage creates a page if none exists.

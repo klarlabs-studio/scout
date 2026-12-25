@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- One-shot commands and `doctor --live` no longer fail with "browser cleanup
+  failed … use of closed network connection" after a clean shutdown. Scout
+  closed the browser and then its page again over the closed connection; that
+  error also replaced the browser's own, which is reported again (#109).
+- Closing a session stops a running screen recording. Its capture loop kept
+  running until Scout exited.
+
 ## [1.16.3] - 2026-11-15
 
 ### Fixed
