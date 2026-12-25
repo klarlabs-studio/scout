@@ -20,7 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The container image starts from a current `debian:trixie-slim` and takes only
   the browser from `chromedp/headless-shell`. It has the fixed glibc, OpenSSL
-  and shadow packages, which the browser image does not carry yet (#110).
+  and shadow packages, which the browser image does not carry yet. The security
+  scan does not cover the libraries the image installs itself (#110).
 
 ## [1.16.3] - 2026-11-15
 
