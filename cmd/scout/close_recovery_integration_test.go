@@ -74,12 +74,7 @@ func TestDoctorRejectsLiveCDPWithUnresponsivePage(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("renderer-blocking page was not requested")
 	}
-	readCtx, readCancel := context.WithTimeout(ctx, 200*time.Millisecond)
-	_, rendererErr := conn.CallSessionCtx(readCtx, sessionID, "Runtime.evaluate", map[string]any{"expression": "document.readyState"})
-	readCancel()
-	if rendererErr == nil {
-		t.Fatal("renderer unexpectedly answered Runtime.evaluate while executing an infinite loop")
-	}
+	waitForBlockedRenderer(ctx, t, conn, sessionID)
 
 	setDoctorEnv := func(key, value string) func() {
 		old, existed := os.LookupEnv(key)
@@ -114,6 +109,31 @@ func TestDoctorRejectsLiveCDPWithUnresponsivePage(t *testing.T) {
 	if report.Status != "error" {
 		t.Fatalf("doctor status = %q, want error", report.Status)
 	}
+}
+
+// waitForBlockedRenderer returns once the page no longer answers. That a page
+// was requested does not mean its script runs: until the parser reaches it, the
+// document still answers. Only a timeout on a connection that works shows a
+// blocked renderer.
+func waitForBlockedRenderer(ctx context.Context, t *testing.T, conn *cdp.Conn, sessionID string) {
+	t.Helper()
+	var last error
+	for ctx.Err() == nil {
+		readCtx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+		_, err := conn.CallSessionCtx(readCtx, sessionID, "Runtime.evaluate", map[string]any{"expression": "document.readyState"})
+		cancel()
+		if err != nil {
+			if _, connErr := conn.GetTargetsCtx(ctx); connErr != nil {
+				t.Fatalf("browser connection failed while waiting for the renderer to block: %v (evaluate: %v)", connErr, err)
+			}
+			if errors.Is(err, context.DeadlineExceeded) {
+				return
+			}
+		}
+		last = err
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("renderer never blocked before the test deadline; last evaluate error: %v", last)
 }
 
 func TestDoctorReportsProbeTabWhenBrowserRejectsCleanup(t *testing.T) {
