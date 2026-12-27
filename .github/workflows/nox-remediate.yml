@@ -8,13 +8,15 @@ on:
     - cron: "17 6 * * 1" # Mondays 06:17 UTC
   workflow_dispatch: {}
 
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
 
 jobs:
   remediate:
-    uses: klarlabs-studio/.github/.github/workflows/nox-remediate.yml@main
-    secrets: inherit
+    uses: klarlabs-studio/.github/.github/workflows/nox-remediate.yml@bc55e4935e9e5822fef33f1a783fd5d4785cf75b # main
+    permissions:
+      contents: write
+      pull-requests: write
+    secrets:
+      NOX_TOKEN: ${{ secrets.NOX_TOKEN }}
     # with:
     #   include-major: true   # also apply major-version action bumps
